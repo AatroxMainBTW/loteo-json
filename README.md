@@ -12,7 +12,7 @@ Work in progress: the project is set up with Loteo, and parsing comes next.
 
 - [x] Read a file
 - [x] `true`, `false`, `null` and numbers
-- [ ] Strings
+- [x] Strings
 - [ ] Arrays and objects
 - [ ] Print the tree with colours
 - [ ] Free everything, checked with `loteo_dump`

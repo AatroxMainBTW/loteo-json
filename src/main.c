@@ -36,9 +36,12 @@ void skip_spaces(parser_t *parser);
 json_t *parse_null(parser_t *parser);
 json_t *parse_bool(parser_t *parser);
 json_t *parse_number(parser_t *parser);
+json_t *parse_string(parser_t *parser);
 json_t *parse_value(parser_t *parser);
 json_t *new_value(json_type type);
 void print_value(const json_t *value);
+void free_value(json_t *value);
+
 int main(int argc, char *argv[])
 {
     if (argc == 1)
@@ -73,7 +76,8 @@ int main(int argc, char *argv[])
     }
     print_value(entity);
     loteo_free(result);
-    loteo_free(entity);
+    free_value(entity);
+    loteo_dump("Checking....\n");
     return 0;
 }
 
@@ -193,6 +197,38 @@ json_t *parse_number(parser_t *parser)
     return jsonTypeStructNumber;
 }
 
+json_t *parse_string(parser_t *parser)
+{
+    parser->pos++;
+    size_t begin = parser->pos;
+    while (parser->pos < strlen(parser->text))
+    {
+        if (parser->text[parser->pos] == '"')
+        {
+            break;
+        }
+
+        parser->pos++;
+    }
+
+    if (parser->text[parser->pos] != '"')
+    {
+        return NULL;
+    }
+
+    json_t *jsonTypeString = new_value(JSON_STRING);
+    size_t length = parser->pos - begin;
+    char *copy = loteo_alloc(length + 1);
+    if (copy == NULL)
+    {
+        return NULL;
+    }
+    memcpy(copy, parser->text + begin, length);
+    copy[length] = '\0';
+    jsonTypeString->content.string = copy;
+    return jsonTypeString;
+}
+
 json_t *new_value(json_type type)
 {
     json_t *jsonType = loteo_alloc(sizeof(json_t));
@@ -216,9 +252,10 @@ json_t *parse_value(parser_t *parser)
     case 't':
     case 'f':
         return parse_bool(parser);
-
+    case '"':
+        return parse_string(parser);
     default:
-        if (c == '-' || c >= '0' && c <= '9')
+        if (c == '-' || (c >= '0' && c <= '9'))
         {
             return parse_number(parser);
         }
@@ -240,9 +277,22 @@ void print_value(const json_t *value)
         printf("value is a number %.1f\n", value->content.number);
         break;
     case JSON_STRING:
-        printf("value is a number %s\n", value->content.string);
+        printf("value is a string %s\n", value->content.string);
         break;
     default:
         break;
     }
+}
+
+void free_value(json_t *value)
+{
+    if (value == NULL)
+    {
+        return;
+    }
+    if (value->type == JSON_STRING)
+    {
+        loteo_free(value->content.string);
+    }
+    loteo_free(value);
 }
