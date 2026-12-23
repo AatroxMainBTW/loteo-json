@@ -9,10 +9,11 @@ typedef enum
     JSON_NULL,   // 0
     JSON_BOOL,   // 1
     JSON_NUMBER, // 2
-    JSON_STRING  // 3
+    JSON_STRING, // 3
+    JSON_ARRAY   // 4
 } json_type;
 
-typedef struct
+typedef struct json_t
 {
     json_type type;
     union
@@ -20,6 +21,11 @@ typedef struct
         char *string;
         double number;
         bool boolean;
+        struct
+        {
+            struct json_t **items;
+            size_t count;
+        } array;
     } content;
 
 } json_t;
@@ -37,6 +43,8 @@ json_t *parse_null(parser_t *parser);
 json_t *parse_bool(parser_t *parser);
 json_t *parse_number(parser_t *parser);
 json_t *parse_string(parser_t *parser);
+json_t *parse_array(parser_t *parser);
+bool array_add(json_t *array, json_t *item);
 json_t *parse_value(parser_t *parser);
 json_t *new_value(json_type type);
 void print_value(const json_t *value);
@@ -226,7 +234,63 @@ json_t *parse_string(parser_t *parser)
     memcpy(copy, parser->text + begin, length);
     copy[length] = '\0';
     jsonTypeString->content.string = copy;
+    parser->pos++;
     return jsonTypeString;
+}
+
+json_t *parse_array(parser_t *parser)
+{
+    parser->pos++;
+
+    json_t *jsonTypeArray = new_value(JSON_ARRAY);
+    if (jsonTypeArray == NULL)
+    {
+        return NULL;
+    }
+    jsonTypeArray->content.array.items = NULL;
+    jsonTypeArray->content.array.count = 0;
+    skip_spaces(parser);
+    if (parser->text[parser->pos] == ']')
+    {
+        parser->pos++;
+        return jsonTypeArray;
+    }
+    else
+    {
+        while (true)
+        {
+            json_t *item = parse_value(parser);
+            if (item == NULL)
+            {
+                free_value(jsonTypeArray);
+                return NULL;
+            }
+
+            if (!array_add(jsonTypeArray, item))
+            {
+                free_value(item);
+                free_value(jsonTypeArray);
+                return NULL;
+            }
+
+            skip_spaces(parser);
+
+            if (parser->text[parser->pos] == ',')
+            {
+                parser->pos++; // more to come
+            }
+            else if (parser->text[parser->pos] == ']')
+            {
+                parser->pos++; // finished
+                return jsonTypeArray;
+            }
+            else
+            {
+                free_value(jsonTypeArray);
+                return NULL; // neither: broken JSON
+            }
+        }
+    }
 }
 
 json_t *new_value(json_type type)
@@ -254,6 +318,8 @@ json_t *parse_value(parser_t *parser)
         return parse_bool(parser);
     case '"':
         return parse_string(parser);
+    case '[':
+        return parse_array(parser);
     default:
         if (c == '-' || (c >= '0' && c <= '9'))
         {
@@ -279,6 +345,8 @@ void print_value(const json_t *value)
     case JSON_STRING:
         printf("value is a string %s\n", value->content.string);
         break;
+    case JSON_ARRAY:
+        break;
     default:
         break;
     }
@@ -294,5 +362,30 @@ void free_value(json_t *value)
     {
         loteo_free(value->content.string);
     }
+    if (value->type == JSON_ARRAY)
+    {
+        for (size_t i = 0; i < value->content.array.count; i++)
+        {
+            free_value(value->content.array.items[i]); // this one value
+        }
+
+        if (value->content.array.items != NULL)
+        {
+            loteo_free(value->content.array.items); // the array, once
+        }
+    }
     loteo_free(value);
+}
+
+bool array_add(json_t *array, json_t *item)
+{
+    json_t **bigger = loteo_realloc(array->content.array.items, (array->content.array.count + 1) * sizeof(json_t *));
+    if (bigger == NULL)
+    {
+        return false;
+    }
+    bigger[array->content.array.count] = item;
+    array->content.array.items = bigger;
+    array->content.array.count++;
+    return true;
 }
