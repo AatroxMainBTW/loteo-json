@@ -3,6 +3,12 @@
 #include <string.h>
 #include <stdlib.h>
 #include "loteo.h"
+#define BLUE "\x1b[34m"
+#define GREEN "\x1b[32m"
+#define YELLOW "\x1b[33m"
+#define PURPLE "\x1b[35m"
+#define GREY "\x1b[90m"
+#define RESET "\x1b[0m"
 
 typedef enum
 {
@@ -10,8 +16,16 @@ typedef enum
     JSON_BOOL,   // 1
     JSON_NUMBER, // 2
     JSON_STRING, // 3
-    JSON_ARRAY   // 4
+    JSON_ARRAY,  // 4
+    JSON_OBJECT  // 5
 } json_type;
+
+// one entry of an object: "name": value
+typedef struct
+{
+    char *key;
+    struct json_t *value;
+} json_member;
 
 typedef struct json_t
 {
@@ -26,6 +40,11 @@ typedef struct json_t
             struct json_t **items;
             size_t count;
         } array;
+        struct
+        {
+            json_member *members;
+            size_t count;
+        } object;
     } content;
 
 } json_t;
@@ -45,9 +64,11 @@ json_t *parse_number(parser_t *parser);
 json_t *parse_string(parser_t *parser);
 json_t *parse_array(parser_t *parser);
 bool array_add(json_t *array, json_t *item);
+json_t *parse_object(parser_t *parser);
+bool object_add(json_t *object, char *key, json_t *value);
 json_t *parse_value(parser_t *parser);
 json_t *new_value(json_type type);
-void print_value(const json_t *value);
+void print_value(const json_t *value, int depth);
 void free_value(json_t *value);
 
 int main(int argc, char *argv[])
@@ -82,10 +103,10 @@ int main(int argc, char *argv[])
         loteo_free(result);
         return 1;
     }
-    print_value(entity);
+    print_value(entity, 0);
+    printf("\n");
     loteo_free(result);
     free_value(entity);
-    loteo_dump("Checking....\n");
     return 0;
 }
 
@@ -293,6 +314,90 @@ json_t *parse_array(parser_t *parser)
     }
 }
 
+json_t *parse_object(parser_t *parser)
+{
+    parser->pos++; // skip the {
+
+    json_t *object = new_value(JSON_OBJECT);
+    if (object == NULL)
+    {
+        return NULL;
+    }
+    object->content.object.members = NULL;
+    object->content.object.count = 0;
+
+    skip_spaces(parser);
+    if (parser->text[parser->pos] == '}')
+    {
+        parser->pos++;
+        return object; // empty object
+    }
+
+    while (true)
+    {
+        // 1. the name: it has to be a string
+        skip_spaces(parser);
+        if (parser->text[parser->pos] != '"')
+        {
+            free_value(object);
+            return NULL;
+        }
+        json_t *name = parse_string(parser);
+        if (name == NULL)
+        {
+            free_value(object);
+            return NULL;
+        }
+        // we only want the text: keep it, and give back the json_t around it
+        char *key = name->content.string;
+        loteo_free(name);
+
+        // 2. the colon
+        skip_spaces(parser);
+        if (parser->text[parser->pos] != ':')
+        {
+            loteo_free(key);
+            free_value(object);
+            return NULL;
+        }
+        parser->pos++;
+
+        // 3. the value: it can be anything, even another object
+        json_t *value = parse_value(parser);
+        if (value == NULL)
+        {
+            loteo_free(key);
+            free_value(object);
+            return NULL;
+        }
+
+        if (!object_add(object, key, value))
+        {
+            loteo_free(key);
+            free_value(value);
+            free_value(object);
+            return NULL;
+        }
+
+        // 4. comma or closing brace, same as parse_array
+        skip_spaces(parser);
+        if (parser->text[parser->pos] == ',')
+        {
+            parser->pos++; // more to come
+        }
+        else if (parser->text[parser->pos] == '}')
+        {
+            parser->pos++; // finished
+            return object;
+        }
+        else
+        {
+            free_value(object);
+            return NULL;
+        }
+    }
+}
+
 json_t *new_value(json_type type)
 {
     json_t *jsonType = loteo_alloc(sizeof(json_t));
@@ -320,6 +425,8 @@ json_t *parse_value(parser_t *parser)
         return parse_string(parser);
     case '[':
         return parse_array(parser);
+    case '{':
+        return parse_object(parser);
     default:
         if (c == '-' || (c >= '0' && c <= '9'))
         {
@@ -329,25 +436,66 @@ json_t *parse_value(parser_t *parser)
     }
 }
 
-void print_value(const json_t *value)
+// starts a new line, two spaces to the right for each level
+static void new_line(int depth)
+{
+    printf("\n");
+    for (int i = 0; i < depth; i++)
+    {
+        printf("  ");
+    }
+}
+
+void print_value(const json_t *value, int depth)
 {
     switch (value->type)
     {
     case JSON_NULL:
-        printf("Value is a null\n");
+        printf(GREY "null" RESET);
         break;
     case JSON_BOOL:
-        printf("%s", value->content.boolean ? "true" : "false");
+        printf(PURPLE "%s" RESET, value->content.boolean ? "true" : "false");
         break;
     case JSON_NUMBER:
-        printf("value is a number %.1f\n", value->content.number);
+        printf(YELLOW "%g" RESET, value->content.number);
         break;
     case JSON_STRING:
-        printf("value is a string %s\n", value->content.string);
+        printf(GREEN "\"%s\"" RESET, value->content.string);
         break;
     case JSON_ARRAY:
+        printf("[");
+        for (size_t i = 0; i < value->content.array.count; i++)
+        {
+            if (i > 0)
+            {
+                printf(",");
+            }
+            new_line(depth + 1);
+            print_value(value->content.array.items[i], depth + 1);
+        }
+        if (value->content.array.count > 0)
+        {
+            new_line(depth);
+        }
+        printf("]");
         break;
-    default:
+    case JSON_OBJECT:
+        printf("{");
+        for (size_t i = 0; i < value->content.object.count; i++)
+        {
+            if (i > 0)
+            {
+                printf(",");
+            }
+            new_line(depth + 1);
+            printf(BLUE "\"%s\"" RESET ": ", value->content.object.members[i].key);
+            print_value(value->content.object.members[i].value, depth + 1);
+        }
+        if (value->content.object.count > 0)
+        {
+            new_line(depth);
+        }
+        printf("}");
         break;
     }
 }
@@ -374,6 +522,19 @@ void free_value(json_t *value)
             loteo_free(value->content.array.items); // the array, once
         }
     }
+    if (value->type == JSON_OBJECT)
+    {
+        for (size_t i = 0; i < value->content.object.count; i++)
+        {
+            loteo_free(value->content.object.members[i].key);
+            free_value(value->content.object.members[i].value);
+        }
+
+        if (value->content.object.members != NULL)
+        {
+            loteo_free(value->content.object.members);
+        }
+    }
     loteo_free(value);
 }
 
@@ -387,5 +548,20 @@ bool array_add(json_t *array, json_t *item)
     bigger[array->content.array.count] = item;
     array->content.array.items = bigger;
     array->content.array.count++;
+    return true;
+}
+
+bool object_add(json_t *object, char *key, json_t *value)
+{
+    size_t count = object->content.object.count;
+    json_member *bigger = loteo_realloc(object->content.object.members, (count + 1) * sizeof(json_member));
+    if (bigger == NULL)
+    {
+        return false;
+    }
+    bigger[count].key = key;
+    bigger[count].value = value;
+    object->content.object.members = bigger;
+    object->content.object.count++;
     return true;
 }
