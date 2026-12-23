@@ -10,7 +10,7 @@ Work in progress: the project is set up with Loteo, and parsing comes next.
 
 ## Roadmap
 
-- [ ] Read a file
+- [x] Read a file
 - [ ] `true`, `false`, `null` and numbers
 - [ ] Strings
 - [ ] Arrays and objects
