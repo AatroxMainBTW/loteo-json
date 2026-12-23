@@ -14,8 +14,8 @@ Work in progress: the project is set up with Loteo, and parsing comes next.
 - [x] `true`, `false`, `null` and numbers
 - [x] Strings
 - [x] Arrays and objects
-- [ ] Print the tree with colours
-- [ ] Free everything, checked with `loteo_dump`
+- [x] Print the tree with colours
+- [x] Free everything, checked with `loteo_dump`
 
 ## Build
 
